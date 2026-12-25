@@ -24,12 +24,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Run Auto Translation
         env:
@@ -46,6 +47,16 @@ jobs:
             echo "✅ 所有金句均已有翻译，无需更新。"
           else
             git commit -m "chore(i18n): 自动补齐金句多语言翻译 (Gemini Pro) [skip ci]"
-            git push origin main
-            echo "🎉 自动翻译已提交并推送至 main 分支！"
+            for attempt in 1 2 3 4 5; do
+              git fetch origin main
+              git rebase origin/main
+              if git push origin main; then
+                echo "🎉 自动翻译已提交并推送至 main 分支！"
+                exit 0
+              fi
+              echo "Push rejected on attempt $attempt, retrying..."
+              sleep $((attempt * 2))
+            done
+            echo "Failed to push after 5 attempts."
+            exit 1
           fi

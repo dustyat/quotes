@@ -37,6 +37,7 @@ export function parseIssueBody(body, createdAt = null, rawTitle = null) {
   let targetDate = createdAt ? new Date(createdAt) : new Date();
 
   // 1. 判断是否匹配 Issue Form 模板格式
+  const isTemplateMode = /^###\s+.*金句正文/m.test(body);
   const formContent = extractSection(body, '金句正文');
 
   const cleanPlaceholder = (text) => {
@@ -46,9 +47,12 @@ export function parseIssueBody(body, createdAt = null, rawTitle = null) {
     return trimmed;
   };
 
-  if (formContent) {
+  if (isTemplateMode) {
     // === 结构化模板模式 ===
-    content = formContent.replace(/^[（(][^）)]*[）)]\s*/i, '').trim();
+    content = formContent ? formContent.replace(/^[（(][^）)]*[）)]\s*/i, '').trim() : '';
+    if (!content) {
+      throw new Error('❌ 模板中的「金句正文」为空，无法发布！');
+    }
 
     // 来源
     source = cleanPlaceholder(extractSection(body, '来源'));
@@ -79,11 +83,19 @@ export function parseIssueBody(body, createdAt = null, rawTitle = null) {
       }
     }
 
-    // 心情表情 (如 "💡 (灵感/洞察)" -> "💡")
+    // 心情表情 (如 "💡 (灵感/洞察)" -> "💡")，忽略模板中的 > 提示行
     const rawMood = extractSection(body, '心情');
     if (rawMood) {
-      const firstToken = rawMood.split(/\s+/)[0].trim();
-      mood = firstToken || rawMood;
+      const cleanedMood = rawMood
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(l => l && !l.startsWith('>'))
+        .join(' ')
+        .trim();
+      if (cleanedMood) {
+        const firstToken = cleanedMood.split(/\s+/)[0].trim();
+        mood = firstToken || cleanedMood;
+      }
     }
 
     // 自定义日期
@@ -212,12 +224,12 @@ export function parseIssueBody(body, createdAt = null, rawTitle = null) {
 }
 
 export function generateMemoFile({ title, content, source, tags, mood, pinned, date }, outputDir) {
-  const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, '0');
-  const day = date.getDate().toString().padStart(2, '0');
-  const hours = date.getHours().toString().padStart(2, '0');
-  const minutes = date.getMinutes().toString().padStart(2, '0');
-  const seconds = date.getSeconds().toString().padStart(2, '0');
+  const year = date.getUTCFullYear();
+  const month = (date.getUTCMonth() + 1).toString().padStart(2, '0');
+  const day = date.getUTCDate().toString().padStart(2, '0');
+  const hours = date.getUTCHours().toString().padStart(2, '0');
+  const minutes = date.getUTCMinutes().toString().padStart(2, '0');
+  const seconds = date.getUTCSeconds().toString().padStart(2, '0');
 
   const baseFilename = `${year}-${month}-${day}-${hours}${minutes}${seconds}`;
   let filename = `${baseFilename}.md`;
@@ -324,9 +336,10 @@ async function main() {
   const { filename } = generateMemoFile(parsed, targetDir);
 
   if (process.env.GITHUB_OUTPUT) {
-    // 处理多行或引号兼容
-    const safeTitle = (parsed.title || '').replace(/[\r\n]+/g, ' ').replace(/"/g, '\\"');
+    // 处理多行兼容
+    const safeTitle = (parsed.title || '').replace(/[\r\n]+/g, ' ').trim();
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `memo_title=${safeTitle}\n`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `memo_file=src/content/memos/${filename}\n`);
   }
 
   console.log(`✅ 成功生成金句文件: src/content/memos/${filename}`);

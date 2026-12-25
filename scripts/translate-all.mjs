@@ -46,7 +46,7 @@ function escapeYaml(str) {
 
 // 调用 Gemini API 进行多语言文学翻译（支持自动重试与备选模型）
 async function translateWithGemini(content, source) {
-  const models = ['gemini-3.6-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+  const models = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'];
   const prompt = `You are an expert literary translator specializing in philosophical quotes, aphorisms, and timeless wisdom.
 Translate the following quote and its source into English (en), Japanese (ja), Korean (ko), and Vietnamese (vi).
 
@@ -132,13 +132,29 @@ function injectTranslations(rawFrontmatter, translations) {
 
 async function main() {
   const isForce = process.argv.includes('--force');
-  const files = fs.readdirSync(MEMOS_DIR).filter(f => f.endsWith('.md') && !f.startsWith('_'));
-  
+  const fileArgIndex = process.argv.indexOf('--file');
+  const targetFileArg = fileArgIndex !== -1 ? process.argv[fileArgIndex + 1] : null;
+  let files = [];
+
+  if (targetFileArg) {
+    const resolved = path.resolve(targetFileArg);
+    if (!fs.existsSync(resolved)) {
+      console.error(`❌ 指定的金句文件不存在: ${targetFileArg}`);
+      process.exit(1);
+    }
+    files = [resolved];
+  } else {
+    files = fs
+      .readdirSync(MEMOS_DIR)
+      .filter(f => f.endsWith('.md') && !f.startsWith('_'))
+      .map(f => path.join(MEMOS_DIR, f));
+  }
+
   console.log(`🌐 找到 ${files.length} 条金句 Markdown 文件，准备进行多语言翻译...`);
 
   let count = 0;
-  for (const file of files) {
-    const filePath = path.join(MEMOS_DIR, file);
+  for (const filePath of files) {
+    const file = path.basename(filePath);
     const rawContent = fs.readFileSync(filePath, 'utf8');
     const { rawFrontmatter, body, source, hasTranslations } = parseMarkdown(rawContent);
 
